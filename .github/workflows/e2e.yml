@@ -119,6 +119,7 @@ jobs:
             os: ubuntu-latest
             version: lts/*
             suite: ubuntu-lts
+            workers: 3
 
     runs-on: ${{ matrix.target.os }}
     env:
@@ -156,10 +157,11 @@ jobs:
         uses: ./.github/actions/playwright
         with:
           browsers: ${{ env.BROWSERS }}
-      - run: pnpm exec playwright test $(printf -- '--project=%s-* ' $BROWSERS)
+      - run: pnpm exec playwright test --workers=$WORKERS $(printf -- '--project=%s-* ' $BROWSERS)
         shell: bash
         timeout-minutes: 30
         env:
+          WORKERS: ${{ matrix.target.workers || 2 }}
           E2E_SUITE: ${{ matrix.target.suite }}
           TEMP_DIR: ${{ runner.temp }}
           VITE_EXPERIMENTAL_WAKU_ROUTER: true
