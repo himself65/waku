@@ -9,7 +9,7 @@ vi.mock('virtual:vite-rsc-waku/build-metadata', () => ({
   buildMetadata: new Map(),
 }));
 vi.mock('virtual:vite-rsc-waku/config', () => ({
-  config: { basePath: '/', distDir: 'dist' },
+  config: { basePath: '/', rscBase: 'RSC', distDir: 'dist' },
   isBuild: true,
 }));
 vi.mock('waku/adapter-builders', () => import('../src/adapter-builders.js'));
@@ -29,6 +29,9 @@ test.each<[string, string, string[]]>([
       mkdirSync(dir, { recursive: true });
       writeFileSync(path.join(dir, 'file.txt'), 'source');
     }
+    mkdirSync(path.join(publicDir, 'RSC/R'), { recursive: true });
+    writeFileSync(path.join(publicDir, 'index.html'), '<p>home</p>');
+    writeFileSync(path.join(publicDir, 'RSC/R/_root.txt'), 'payload');
     const entry = adapter({
       handleRequest: async () => null,
       handleBuild: async () => {},
@@ -36,6 +39,12 @@ test.each<[string, string, string[]]>([
     const response = await entry.fetch(new Request('http://localhost/file.txt'));
     expect(response.status).toBe(200);
     expect(await response.text()).toBe('asset');
+    expect(response.headers.get('cache-control')).toBeNull();
+    for (const pathname of ['/', '/RSC/R/_root.txt']) {
+      const prerendered = await entry.fetch(new Request(`http://localhost${pathname}`));
+      expect(prerendered.status).toBe(200);
+      expect(prerendered.headers.get('cache-control')).toBe('public, max-age=0, must-revalidate');
+    }
   } finally {
     process.chdir(cwd);
     rmSync(root, { recursive: true, force: true });
