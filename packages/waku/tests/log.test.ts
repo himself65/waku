@@ -26,6 +26,25 @@ describe('sanitizeLog', () => {
     expect(out).not.toContain('\n');
   });
 
+  test('includes the cause chain on the same line', () => {
+    const root = new Error('connect ECONNREFUSED\ninjected');
+    const err = new Error('query failed', {
+      cause: new TypeError('fetch failed', { cause: root }),
+    });
+    const out = sanitizeLog(err);
+    expect(out).toMatch(
+      /^Error: query failed.*\[cause\]: TypeError: fetch failed.*\[cause\]: Error: connect ECONNREFUSED/,
+    );
+    expect(out).not.toContain('\n');
+  });
+
+  test('ends a cause chain that repeats', () => {
+    const first = new Error('first');
+    const second = new Error('second', { cause: first });
+    first.cause = second;
+    expect(sanitizeLog(first).match(/\[cause\]/g)).toHaveLength(2);
+  });
+
   test('falls back to String() for non-error values', () => {
     expect(sanitizeLog(42)).toBe('42');
     expect(sanitizeLog(null)).toBe('null');
