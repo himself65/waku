@@ -28,6 +28,30 @@ describe('element cache', () => {
     expect(await cache.get('slot/x')).toBe('hello');
   });
 
+  it('decodes a preloaded entry once, on its first get', async () => {
+    const decode = vi.spyOn(globalThis, 'atob');
+    try {
+      const cache = createElementCache();
+      cache.preload('slot/x', btoa(JSON.stringify('x')));
+      cache.preload('slot/y', btoa(JSON.stringify('y')));
+      expect(cache.has('slot/x')).toBe(true);
+      expect(decode).not.toHaveBeenCalled();
+      expect(await cache.get('slot/x')).toBe('x');
+      expect(await cache.get('slot/x')).toBe('x');
+      expect(decode).toHaveBeenCalledTimes(1);
+    } finally {
+      decode.mockRestore();
+    }
+  });
+
+  it('set keeps a preloaded entry', async () => {
+    const cache = createElementCache();
+    cache.preload('slot/x', btoa(JSON.stringify('preloaded')));
+    await cache.set('slot/x', () => 'rendered');
+    expect(await cache.get('slot/x')).toBe('preloaded');
+    expect(serializeRsc).not.toHaveBeenCalled();
+  });
+
   it('set serializes and get returns the same value', async () => {
     const cache = createElementCache();
     await cache.set('slot/x', () => 'world');

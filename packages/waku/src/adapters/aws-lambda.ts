@@ -37,7 +37,19 @@ export default createServerEntryAdapter(
       // Lambda's working directory is the project root or the build output.
       const distPublicDir = path.join(config.distDir, DIST_PUBLIC);
       const publicDir = existsSync(distPublicDir) ? distPublicDir : DIST_PUBLIC;
-      app.use(serveStatic({ root: publicDir }));
+      app.use(
+        serveStatic({
+          root: publicDir,
+          onFound: (filePath, c) => {
+            if (
+              filePath.endsWith('.html') ||
+              c.req.path.startsWith(`${config.basePath}${config.rscBase}/`)
+            ) {
+              c.res.headers.set('cache-control', 'public, max-age=0, must-revalidate');
+            }
+          },
+        }),
+      );
     }
     if (bodyLimitOptions !== false) {
       app.use(bodyLimit(bodyLimitOptions ?? { maxSize: DEFAULT_BODY_LIMIT_MAX_SIZE }));

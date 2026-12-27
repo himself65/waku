@@ -1,6 +1,9 @@
 import type { RenderHtml, RenderHtmlFallback, RenderRsc } from '../types.js';
 import { ETAGS_ID } from '../utils-isomorphic/etags.js';
-import { getDigestIfRenderCancellation } from '../utils-isomorphic/render-cancellation.js';
+import {
+  RENDER_CANCELLATION,
+  getDigestIfRenderCancellation,
+} from '../utils-isomorphic/render-cancellation.js';
 import { renderWithWeakPromises } from './weak-promise-stream.js';
 
 const HTML_HEADERS = {
@@ -14,6 +17,30 @@ const validateRscElementIds = (elements: Record<string, unknown>) => {
       throw new Error(`RSC element IDs starting with "_" are reserved for Waku internals: ${id}`);
     }
   }
+};
+
+const abortOnCancel = (
+  stream: ReadableStream<Uint8Array>,
+  abortController: AbortController,
+): ReadableStream<Uint8Array> => {
+  const reader = stream.getReader();
+  return new ReadableStream(
+    {
+      async pull(controller) {
+        const { done, value } = await reader.read();
+        if (done) {
+          controller.close();
+        } else {
+          controller.enqueue(value);
+        }
+      },
+      cancel() {
+        abortController.abort(RENDER_CANCELLATION);
+        return reader.cancel(RENDER_CANCELLATION);
+      },
+    },
+    { highWaterMark: 0 },
+  );
 };
 
 export function createRenderUtils({
@@ -54,6 +81,8 @@ export function createRenderUtils({
     reportError(error);
   };
 
+  const abortControllerByRscStream = new WeakMap<ReadableStream, AbortController>();
+
   return {
     async renderRsc(elements, options) {
       validateRscElementIds(elements);
@@ -66,11 +95,13 @@ export function createRenderUtils({
       if (options?.etags && Object.keys(options.etags).length) {
         data[ETAGS_ID] = options.etags;
       }
-      return renderWithWeakPromises(data, (model) =>
+      const abortController = new AbortController();
+      const rscStream = renderWithWeakPromises(data, (model) =>
         renderToReadableStream(
           model,
           {
             temporaryReferences,
+            signal: abortController.signal,
             onError,
             debugChannel: createDebugChannel?.(),
           },
@@ -85,11 +116,19 @@ export function createRenderUtils({
           },
         ),
       );
+      abortControllerByRscStream.set(rscStream, abortController);
+      return rscStream;
     },
     async renderHtml(elementsStream, html, options) {
       const { INTERNAL_renderHtmlStream: renderHtmlStream } = await loadSsrEntryModule();
 
-      const rscHtmlStream = renderToReadableStream(html, { onError });
+      // Cancelling the document does not reach the RSC streams it is rendered from.
+      const abortController =
+        abortControllerByRscStream.get(elementsStream) ?? new AbortController();
+      const rscHtmlStream = renderToReadableStream(html, {
+        signal: abortController.signal,
+        onError,
+      });
       const htmlResult = await renderHtmlStream(elementsStream, rscHtmlStream, {
         formState: options?.formState as never,
         nonce: options?.nonce,
@@ -97,7 +136,7 @@ export function createRenderUtils({
         debugId,
         onError,
       });
-      return new Response(htmlResult.stream, {
+      return new Response(abortOnCancel(htmlResult.stream, abortController), {
         status: htmlResult.status || options?.status || 200,
         headers: HTML_HEADERS,
       });

@@ -5,7 +5,7 @@ import { expect, test, vi } from 'vitest';
 import adapter from '../src/adapters/node.js';
 
 const { config } = vi.hoisted(() => ({
-  config: { basePath: '/app/', distDir: '' },
+  config: { basePath: '/app/', rscBase: 'RSC', distDir: '' },
 }));
 
 vi.mock('@vitejs/plugin-rsc/rsc/server', () => ({}));
@@ -49,6 +49,29 @@ test('sets immutable only for files the build marks immutable', async ({ onTestF
   expect(publicFile.headers.get('cache-control')).toBeNull();
   const privateResponse = await head('assets/private.txt');
   expect(privateResponse.headers.get('cache-control')).toBe('private, no-store');
+});
+
+test('makes browsers revalidate prerendered documents and RSC payloads', async ({
+  onTestFinished,
+}) => {
+  const distDir = mkdtempSync(path.join(tmpdir(), 'waku-node-'));
+  onTestFinished(() => rmSync(distDir, { recursive: true, force: true }));
+  config.distDir = distDir;
+  const publicDir = path.join(distDir, 'public');
+  mkdirSync(path.join(publicDir, 'about'), { recursive: true });
+  mkdirSync(path.join(publicDir, 'RSC/R'), { recursive: true });
+  writeFileSync(path.join(publicDir, 'about/index.html'), '<p>about</p>');
+  writeFileSync(path.join(publicDir, 'RSC/R/about.txt'), 'payload');
+
+  const entry = adapter({
+    handleRequest: async () => null,
+    handleBuild: async () => {},
+  });
+  for (const pathname of ['/app/about', '/app/RSC/R/about.txt']) {
+    const response = await entry.fetch(new Request(`http://localhost${pathname}`));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('public, max-age=0, must-revalidate');
+  }
 });
 
 test('does not set immutable on a range request that cannot be satisfied', async ({

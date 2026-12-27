@@ -6,9 +6,14 @@ const startApp = prepareNormalSetup('ssr-basic');
 test.describe(`ssr-basic`, () => {
   let port: number;
   let stopApp: () => Promise<void>;
+  let serverOutput = '';
 
   test.beforeAll(async ({ mode }) => {
-    ({ port, stopApp } = await startApp(mode));
+    ({ port, stopApp } = await startApp(mode, {
+      onServerOutput: (data) => {
+        serverOutput += data;
+      },
+    }));
   });
 
   test.afterAll(async () => {
@@ -49,6 +54,26 @@ test.describe(`ssr-basic`, () => {
     await page.getByTestId('increment').click();
     await page.getByTestId('increment').click();
     await expect(page.getByTestId('count')).toHaveText('3');
+  });
+
+  test('stops rendering a document that nobody reads', async () => {
+    const getLiveTickerCount = async () =>
+      (await fetch(`http://localhost:${port}/live-ticker-count`)).text();
+    const url = `http://localhost:${port}/ticker`;
+    const outputStart = serverOutput.length;
+
+    const abortController = new AbortController();
+    const response = await fetch(url, { signal: abortController.signal });
+    expect(response.status).toBe(200);
+    await response.body!.getReader().read();
+    expect(await getLiveTickerCount()).toBe('1');
+    abortController.abort();
+    await expect.poll(getLiveTickerCount).toBe('0');
+
+    expect((await fetch(url, { method: 'HEAD' })).status).toBe(200);
+    await expect.poll(getLiveTickerCount).toBe('0');
+
+    expect(serverOutput.slice(outputStart)).not.toContain('Error');
   });
 
   test('not found', async ({ page }) => {

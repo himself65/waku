@@ -37,7 +37,7 @@ export default createServerEntryAdapter(
         serveStatic({
           root: path.join(config.distDir, DIST_PUBLIC),
           rewriteRequestPath: (path) => path.slice(config.basePath.length - 1),
-          onFound: (_path, c) => {
+          onFound: (filePath, c) => {
             const isRangeNotSatisfiable = c.res.headers
               .get('content-range')
               ?.startsWith('bytes */');
@@ -46,6 +46,11 @@ export default createServerEntryAdapter(
               immutableFiles.has(c.req.path.slice(config.basePath.length))
             ) {
               c.res.headers.set('cache-control', 'public, immutable, max-age=31536000');
+            } else if (
+              filePath.endsWith('.html') ||
+              c.req.path.startsWith(`${config.basePath}${config.rscBase}/`)
+            ) {
+              c.res.headers.set('cache-control', 'public, max-age=0, must-revalidate');
             }
           },
         }),
