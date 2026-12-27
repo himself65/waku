@@ -78,14 +78,12 @@ jobs:
           if-no-files-found: error
 
   e2e:
-    name: E2E ${{ matrix.target.name }} - (${{ matrix.shared }}/4)${{ inputs.react_version && format(' with react@{0}', inputs.react_version) || '' }}
+    name: E2E ${{ matrix.target.name }}${{ inputs.react_version && format(' with react@{0}', inputs.react_version) || '' }}
     needs:
       - build
     strategy:
       fail-fast: false
       matrix:
-        shared: [1, 2, 3, 4]
-        shardTotal: [4]
         target:
           - name: ubuntu-node-26
             os: ubuntu-latest
@@ -148,26 +146,24 @@ jobs:
       - name: Install Playwright
         id: install-playwright
         uses: ./.github/actions/playwright
-      - run: pnpm exec playwright test --shard=$SHARD/$SHARD_TOTAL
+      - run: pnpm exec playwright test
         shell: bash
         timeout-minutes: 30
         env:
-          SHARD: ${{ matrix.shared }}
-          SHARD_TOTAL: ${{ matrix.shardTotal }}
           E2E_SUITE: ${{ matrix.target.suite }}
           TEMP_DIR: ${{ runner.temp }}
           VITE_EXPERIMENTAL_WAKU_ROUTER: true
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: failure()
         with:
-          name: playwright-report-${{ matrix.target.name }}-${{ matrix.shared }}
+          name: playwright-report-${{ matrix.target.name }}
           path: test-results/
           retention-days: 30
           if-no-files-found: ignore
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: failure()
         with:
-          name: output-${{ matrix.target.name }}-${{ matrix.shared }}
+          name: output-${{ matrix.target.name }}
           path: |
             **/dist
             **/node_modules/.vite
